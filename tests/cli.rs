@@ -208,7 +208,6 @@ fn relative_paths_do_not_scatter_histories() {
     assert_eq!(rows(&sandbox.db()).len(), 1);
 }
 
-#[cfg(unix)]
 #[test]
 fn a_command_that_is_not_valid_utf8_is_recorded_all_the_same() {
     use std::os::unix::ffi::OsStrExt;
@@ -231,6 +230,9 @@ fn init_prints_a_script_zsh_accepts() {
     assert!(script.contains("bindkey -M emacs '^[[A' ctrlrsearch-up"));
     let bare = stdout(&sandbox.run(&["init", "zsh", "--no-up", "--no-ctrl-r"]));
     assert!(!bare.contains("bindkey"));
+    // The widgets and the hooks are there either way.
+    assert!(bare.contains("zle -N ctrlrsearch-up"));
+    assert!(bare.contains("add-zsh-hook preexec"));
     // Printing the integration must not create a history yet.
     assert!(!sandbox.db().exists());
 
@@ -321,7 +323,6 @@ fn no_dependency_can_open_a_network_connection() {
 
 /// And the binary itself: it does not even import the calls a program needs
 /// to reach another machine. Checked with `nm`, where there is one.
-#[cfg(unix)]
 #[test]
 fn the_binary_imports_no_networking_calls() {
     // -D on Linux, where the binary may be stripped of all but the dynamic

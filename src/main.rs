@@ -176,7 +176,7 @@ fn search(up: bool, result_fd: Option<u32>, query: String) -> Result<()> {
     Ok(())
 }
 
-/// `path` for a message, the home directory shortened to `~`.
+/// The history at $CTRLRSEARCH_DB or its default path, created on first use.
 fn open() -> Result<Db> {
     Db::open(&db::default_path()?)
 }

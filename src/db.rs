@@ -114,8 +114,9 @@ impl Db {
         let version = |conn: &Connection| -> rusqlite::Result<i64> {
             conn.query_row("PRAGMA user_version", [], |r| r.get(0))
         };
-        if version(conn)? != 0 {
-            return Ok(version(conn)?);
+        let found = version(conn)?;
+        if found != 0 {
+            return Ok(found);
         }
         // New, unless it is another program's database that CTRLRSEARCH_DB
         // points at. That one is not ours to change.
@@ -222,7 +223,6 @@ fn is_busy(err: &anyhow::Error) -> bool {
         .is_some_and(|code| matches!(code, DatabaseBusy | DatabaseLocked))
 }
 
-#[cfg(unix)]
 fn create_private_dir(dir: &Path) -> std::io::Result<()> {
     use std::os::unix::fs::DirBuilderExt;
     std::fs::DirBuilder::new()
@@ -231,21 +231,10 @@ fn create_private_dir(dir: &Path) -> std::io::Result<()> {
         .create(dir)
 }
 
-#[cfg(not(unix))]
-fn create_private_dir(dir: &Path) -> std::io::Result<()> {
-    std::fs::create_dir_all(dir)
-}
-
-#[cfg(unix)]
 fn make_private(path: &Path) -> Result<()> {
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
         .with_context(|| format!("cannot restrict access to {}", path.display()))
-}
-
-#[cfg(not(unix))]
-fn make_private(_: &Path) -> Result<()> {
-    Ok(())
 }
 
 #[cfg(test)]
@@ -343,7 +332,6 @@ mod tests {
         assert_eq!(rows(&db).len(), 2);
     }
 
-    #[cfg(unix)]
     #[test]
     fn the_history_is_private_to_its_owner() {
         use std::os::unix::fs::PermissionsExt;
@@ -427,7 +415,6 @@ mod tests {
         assert_eq!(db.forget("export TOKEN=hunter2").unwrap(), 0);
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_forgotten_command_is_gone_from_the_files_too() {
         let (tmp, db) = temp();

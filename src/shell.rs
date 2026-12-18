@@ -28,30 +28,3 @@ pub fn zsh(bindings: Bindings) -> String {
     }
     script
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn binds_only_the_keys_asked_for() {
-        let binds = |ctrl_r, up| {
-            let script = zsh(Bindings { ctrl_r, up });
-            (
-                script.contains("bindkey -M emacs '^R' ctrlrsearch-search"),
-                script.contains("bindkey -M viins '^[OA' ctrlrsearch-up"),
-            )
-        };
-        assert_eq!(binds(true, true), (true, true));
-        assert_eq!(binds(true, false), (true, false));
-        assert_eq!(binds(false, true), (false, true));
-        // The widgets and the hooks are there either way.
-        let bare = zsh(Bindings {
-            ctrl_r: false,
-            up: false,
-        });
-        assert!(!bare.contains("bindkey"));
-        assert!(bare.contains("zle -N ctrlrsearch-up"));
-        assert!(bare.contains("add-zsh-hook preexec"));
-    }
-}
