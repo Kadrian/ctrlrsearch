@@ -10,8 +10,7 @@ use anyhow::{Context, Result};
 use clap::{Parser, Subcommand, ValueEnum};
 use db::{Db, Start};
 use picker::{Options, Outcome, Picker};
-use std::ffi::OsString;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::process::ExitCode;
 
 /// Shell history for Ctrl-R and arrow-up: one local SQLite file, no network.
@@ -39,7 +38,8 @@ enum Command {
     },
     /// Pick a command from the history; what Ctrl-R and arrow-up run
     ///
-    /// Draws on the terminal, below the cursor's line. Keys: Enter runs the
+    /// Draws on the terminal, below the cursor's line, and starts with
+    /// $CTRLRSEARCH_QUERY as the query. Keys: Enter runs the
     /// selection, Tab puts it on the prompt, Esc leaves; Ctrl-R switches
     /// between all history, this directory and this session; Ctrl-X deletes
     /// the selected command from the history.
@@ -52,18 +52,11 @@ enum Command {
         /// on the terminal
         #[arg(long, value_name = "FD")]
         result_fd: Option<u32>,
-        /// What to search for, to start with
-        #[arg(last = true)]
-        query: Option<OsString>,
     },
-    /// Record a command that is about to run; prints the entry's id
+    /// Record a command that is about to run, read from standard input;
+    /// prints the entry's id
     #[command(hide = true)]
-    Start {
-        // Not a String: a command line need not be valid UTF-8, and has to
-        // be recorded all the same.
-        #[arg(last = true, required = true)]
-        command: OsString,
-    },
+    Start,
     /// Record that a command finished
     #[command(hide = true)]
     End {
@@ -104,8 +97,14 @@ fn run(command: Command) -> Result<()> {
                 })
             );
         }
-        Command::Start { command } => {
-            let command = command.to_string_lossy();
+        Command::Start => {
+            // Not an argument, which others can see. Read as bytes: a command
+            // line need not be valid UTF-8, and has to be recorded all the same.
+            let mut line = Vec::new();
+            std::io::stdin()
+                .read_to_end(&mut line)
+                .context("cannot read the command line")?;
+            let command = String::from_utf8_lossy(&line);
             if command.trim().is_empty() {
                 return Ok(());
             }
@@ -124,13 +123,10 @@ fn run(command: Command) -> Result<()> {
                 db.end(&id, exit, db::now())?;
             }
         }
-        Command::Search {
-            up,
-            result_fd,
-            query,
-        } => {
-            let query = query.unwrap_or_default().to_string_lossy().into_owned();
-            search(up, result_fd, query)?;
+        Command::Search { up, result_fd } => {
+            // From the environment, for the reason `start` reads its input.
+            let query = std::env::var_os("CTRLRSEARCH_QUERY").unwrap_or_default();
+            search(up, result_fd, query.to_string_lossy().into_owned())?;
         }
     }
     Ok(())

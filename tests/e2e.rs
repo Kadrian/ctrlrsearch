@@ -754,6 +754,44 @@ fn history_ignore_keeps_a_command_out_as_it_does_from_zshs_file() {
 }
 
 #[test]
+fn no_command_line_becomes_an_argument_of_a_process() {
+    // What a process is started with is there for others to see: other
+    // users in `ps`, and whatever logs the processes started, like the
+    // security agents on company machines. A wrapper in front of
+    // ctrlrsearch writes down every argument it is given.
+    let zshrc = format!(
+        "mkdir -p $HOME/wrap
+print -r -- '#!/bin/sh
+printf \"%s\\n\" \"$@\" >> \"$HOME/arguments\"
+exec \"{}\" \"$@\"' > $HOME/wrap/ctrlrsearch
+chmod +x $HOME/wrap/ctrlrsearch
+PATH=$HOME/wrap:$PATH
+export CTRLRSEARCH_HEIGHT=4",
+        env!("CARGO_BIN_EXE_ctrlrsearch")
+    );
+    let Some(term) = Terminal::open(60, 12, &zshrc) else {
+        return;
+    };
+    term.run("export TOKEN=hunter2");
+    // Nor the prompt's text, which the picker starts with as its query.
+    term.type_(": hunter3");
+    term.press(&["C-r"]);
+    term.picker();
+    term.press(&["Escape"]);
+    term.closed();
+    let arguments = std::fs::read_to_string(term.home().join("arguments")).unwrap();
+    assert!(
+        arguments.contains("start"),
+        "the wrapper saw nothing: {arguments}"
+    );
+    assert!(
+        arguments.contains("search"),
+        "the wrapper saw nothing: {arguments}"
+    );
+    assert!(!arguments.contains("hunter"), "{arguments}");
+}
+
+#[test]
 fn every_shell_is_a_session_of_its_own() {
     let Some(term) = Terminal::open(60, 12, "") else {
         return;

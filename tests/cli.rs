@@ -1,7 +1,8 @@
 //! The binary as the shell integration calls it.
 
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 
 /// The history file as the `sqlite3` crate sees it, to check what the binary
 /// wrote without going through the binary again.
@@ -60,6 +61,23 @@ impl Sandbox {
     fn run(&self, args: &[&str]) -> Output {
         self.command().args(args).output().unwrap()
     }
+
+    /// `start`, the way the shell integration calls it.
+    fn start(&self, line: &str) -> Output {
+        feed(self.command().arg("start"), line.as_bytes())
+    }
+}
+
+/// Runs `command` with `input` on its standard input.
+fn feed(command: &mut Command, input: &[u8]) -> Output {
+    let mut child = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(input).unwrap();
+    child.wait_with_output().unwrap()
 }
 
 fn stdout(output: &Output) -> String {
@@ -81,14 +99,15 @@ fn start_and_end_record_a_command() {
     let sandbox = Sandbox::new();
     let work = sandbox.path().join("work");
     std::fs::create_dir(&work).unwrap();
-    let output = sandbox
-        .command()
-        .args(["start", "--", "make -j8 test"])
-        .env("CTRLRSEARCH_SESSION", "session-1")
-        .env("PWD", &work)
-        .current_dir(&work)
-        .output()
-        .unwrap();
+    let output = feed(
+        sandbox
+            .command()
+            .arg("start")
+            .env("CTRLRSEARCH_SESSION", "session-1")
+            .env("PWD", &work)
+            .current_dir(&work),
+        b"make -j8 test",
+    );
     let id = stdout(&output);
     let id = id.trim_end();
     assert_eq!(id.len(), 32, "{id:?}");
@@ -118,7 +137,7 @@ fn takes_any_command_line_as_it_is() {
         "echo grüße 日本語 🚀",
     ];
     for command in odd {
-        let id = stdout(&sandbox.run(&["start", "--", command]));
+        let id = stdout(&sandbox.start(command));
         stdout(&sandbox.run(&["end", "--exit", "-1", "--", id.trim_end()]));
     }
     let recorded: Vec<String> = rows(&sandbox.db()).into_iter().map(|r| r.0).collect();
@@ -128,7 +147,7 @@ fn takes_any_command_line_as_it_is() {
 #[test]
 fn ending_a_command_does_not_bring_a_deleted_history_back() {
     let sandbox = Sandbox::new();
-    let id = stdout(&sandbox.run(&["start", "--", "rm -rf ~/.local/share/ctrlrsearch"]));
+    let id = stdout(&sandbox.start("rm -rf ~/.local/share/ctrlrsearch"));
     std::fs::remove_dir_all(sandbox.db().parent().unwrap()).unwrap();
     stdout(&sandbox.run(&["end", "--exit", "0", "--", id.trim_end()]));
     assert!(!sandbox.db().parent().unwrap().exists());
@@ -137,8 +156,8 @@ fn ending_a_command_does_not_bring_a_deleted_history_back() {
 #[test]
 fn an_empty_command_is_not_recorded() {
     let sandbox = Sandbox::new();
-    assert_eq!(stdout(&sandbox.run(&["start", "--", ""])), "");
-    assert_eq!(stdout(&sandbox.run(&["start", "--", " \n\t"])), "");
+    assert_eq!(stdout(&sandbox.start("")), "");
+    assert_eq!(stdout(&sandbox.start(" \n\t")), "");
     assert!(!sandbox.db().exists());
 }
 
@@ -146,12 +165,10 @@ fn an_empty_command_is_not_recorded() {
 fn ctrlrsearch_db_says_where_the_history_is() {
     let sandbox = Sandbox::new();
     let db = sandbox.path().join("elsewhere/h.db");
-    let output = sandbox
-        .command()
-        .args(["start", "--", "ls"])
-        .env("CTRLRSEARCH_DB", &db)
-        .output()
-        .unwrap();
+    let output = feed(
+        sandbox.command().arg("start").env("CTRLRSEARCH_DB", &db),
+        b"ls",
+    );
     stdout(&output);
     assert_eq!(rows(&db).len(), 1);
     assert!(!sandbox.db().exists());
@@ -161,12 +178,10 @@ fn ctrlrsearch_db_says_where_the_history_is() {
 fn xdg_data_home_is_respected() {
     let sandbox = Sandbox::new();
     let data = sandbox.path().join("xdg");
-    let output = sandbox
-        .command()
-        .args(["start", "--", "ls"])
-        .env("XDG_DATA_HOME", &data)
-        .output()
-        .unwrap();
+    let output = feed(
+        sandbox.command().arg("start").env("XDG_DATA_HOME", &data),
+        b"ls",
+    );
     stdout(&output);
     assert_eq!(rows(&data.join("ctrlrsearch/history.db")).len(), 1);
 }
@@ -174,50 +189,38 @@ fn xdg_data_home_is_respected() {
 #[test]
 fn without_a_home_it_says_what_to_set() {
     let sandbox = Sandbox::new();
-    let output = sandbox
-        .command()
-        .args(["start", "--", "ls"])
-        .env_remove("HOME")
-        .output()
-        .unwrap();
+    let output = feed(sandbox.command().arg("start").env_remove("HOME"), b"ls");
     assert!(stderr(&output).contains("CTRLRSEARCH_DB"));
 }
 
 #[test]
 fn relative_paths_do_not_scatter_histories() {
     let sandbox = Sandbox::new();
-    let output = sandbox
-        .command()
-        .args(["start", "--", "ls"])
-        .env("CTRLRSEARCH_DB", "history.db")
-        .output()
-        .unwrap();
+    let output = feed(
+        sandbox
+            .command()
+            .arg("start")
+            .env("CTRLRSEARCH_DB", "history.db"),
+        b"ls",
+    );
     assert!(!output.status.success());
     assert!(
         String::from_utf8_lossy(&output.stderr).contains("absolute path"),
         "{output:?}"
     );
     // A relative XDG_DATA_HOME counts as none, as its specification says.
-    let output = sandbox
-        .command()
-        .args(["start", "--", "ls"])
-        .env("XDG_DATA_HOME", "data")
-        .output()
-        .unwrap();
+    let output = feed(
+        sandbox.command().arg("start").env("XDG_DATA_HOME", "data"),
+        b"ls",
+    );
     stdout(&output);
     assert_eq!(rows(&sandbox.db()).len(), 1);
 }
 
 #[test]
 fn a_command_that_is_not_valid_utf8_is_recorded_all_the_same() {
-    use std::os::unix::ffi::OsStrExt;
     let sandbox = Sandbox::new();
-    let output = sandbox
-        .command()
-        .args(["start", "--"])
-        .arg(std::ffi::OsStr::from_bytes(b"echo caf\xe9"))
-        .output()
-        .unwrap();
+    let output = feed(sandbox.command().arg("start"), b"echo caf\xe9");
     stdout(&output);
     assert_eq!(rows(&sandbox.db())[0].0, "echo caf\u{fffd}");
 }
