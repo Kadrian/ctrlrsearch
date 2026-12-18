@@ -82,6 +82,11 @@ impl Db {
         {
             create_private_dir(dir).with_context(|| format!("cannot create {}", dir.display()))?;
         }
+        // Made here, not by SQLite: SQLite would create the file as the umask
+        // allows, readable by others until a chmod, and whoever opened it in
+        // between could go on reading. The -wal and -shm files that SQLite
+        // adds get the permissions of this one.
+        create_private_file(path).with_context(|| format!("cannot open {}", path.display()))?;
         let conn =
             Connection::open(path).with_context(|| format!("cannot open {}", path.display()))?;
         // Several shells write at once; rather wait for a lock than drop a command.
@@ -129,7 +134,6 @@ impl Db {
                 path.display()
             );
         }
-        make_private(path)?;
         // WAL: readers (the picker) never block the writers (the hooks).
         conn.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
         // In one step: several shells may be creating the history at once.
@@ -231,10 +235,16 @@ fn create_private_dir(dir: &Path) -> std::io::Result<()> {
         .create(dir)
 }
 
-fn make_private(path: &Path) -> Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
-        .with_context(|| format!("cannot restrict access to {}", path.display()))
+/// An empty file that only its owner can read and write, unless there is a
+/// file at `path` already; that one is left as it is.
+fn create_private_file(path: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::OpenOptionsExt;
+    std::fs::OpenOptions::new()
+        .append(true)
+        .create(true)
+        .mode(0o600)
+        .open(path)
+        .map(drop)
 }
 
 #[cfg(test)]
@@ -344,6 +354,19 @@ mod tests {
             let path = entry.unwrap().path();
             assert_eq!(mode(&path), 0o600, "{}", path.display());
         }
+    }
+
+    #[test]
+    fn the_history_file_is_private_from_the_moment_it_exists() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("h.db");
+        create_private_file(&path).unwrap();
+        assert_eq!(path.metadata().unwrap().permissions().mode() & 0o777, 0o600);
+        // An existing file keeps what is in it.
+        std::fs::write(&path, b"data").unwrap();
+        create_private_file(&path).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"data");
     }
 
     #[test]
