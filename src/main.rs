@@ -1,8 +1,15 @@
+mod db;
+mod id;
+mod picker;
+mod search;
+mod shell;
+mod timeago;
+mod tui;
+
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand, ValueEnum};
-use ctrlrsearch::db::{self, Db, Start};
-use ctrlrsearch::picker::{Options, Outcome, Picker};
-use ctrlrsearch::{shell, tui};
+use db::{Db, Start};
+use picker::{Options, Outcome, Picker};
 use std::ffi::OsString;
 use std::io::Write;
 use std::process::ExitCode;

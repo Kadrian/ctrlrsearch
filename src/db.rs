@@ -213,17 +213,6 @@ impl Db {
         }
         Ok(deleted)
     }
-
-    pub fn len(&self) -> Result<u64> {
-        let rows: i64 = self
-            .conn
-            .query_row("SELECT count(*) FROM history", [], |r| r.get(0))?;
-        Ok(rows as u64)
-    }
-
-    pub fn is_empty(&self) -> Result<bool> {
-        Ok(self.len()? == 0)
-    }
 }
 
 fn is_busy(err: &anyhow::Error) -> bool {
@@ -351,7 +340,7 @@ mod tests {
     fn the_same_command_can_start_twice_in_the_same_instant() {
         let (_tmp, db) = temp();
         assert_ne!(start(&db, "ls", 7), start(&db, "ls", 7));
-        assert_eq!(db.len().unwrap(), 2);
+        assert_eq!(rows(&db).len(), 2);
     }
 
     #[cfg(unix)]
@@ -376,7 +365,7 @@ mod tests {
         drop(db);
         let db = Db::open(&tmp.path().join("data/ctrlrsearch/history.db")).unwrap();
         start(&db, "pwd", 2);
-        assert_eq!(db.len().unwrap(), 2);
+        assert_eq!(rows(&db).len(), 2);
     }
 
     #[test]
@@ -483,7 +472,7 @@ mod tests {
                 });
             }
         });
-        assert_eq!(Db::open(&path).unwrap().len().unwrap(), 32);
+        assert_eq!(rows(&Db::open(&path).unwrap()).len(), 32);
     }
 
     /// Not a test: prints how long the picker's work takes on a history the
