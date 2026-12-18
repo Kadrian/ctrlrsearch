@@ -497,6 +497,13 @@ fn ctrl_x_deletes_a_command_from_the_history() {
             .any(|line| line == ">   0s export TOKEN=hunter2")
     });
     term.press(&["C-x"]);
+    term.wait("the question", |screen| {
+        screen
+            .iter()
+            .any(|line| line.ends_with("Ctrl-X again to delete"))
+    });
+    assert_eq!(term.history().len(), 2, "nothing deleted yet");
+    term.press(&["C-x"]);
     term.wait("the command to go", |screen| {
         screen.iter().any(|line| line.ends_with("0/1 · all"))
     });

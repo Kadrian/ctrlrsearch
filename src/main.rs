@@ -41,8 +41,8 @@ enum Command {
     /// Draws on the terminal, below the cursor's line, and starts with
     /// $CTRLRSEARCH_QUERY as the query. Keys: Enter runs the
     /// selection, Tab puts it on the prompt, Esc leaves; Ctrl-R switches
-    /// between all history, this directory and this session; Ctrl-X deletes
-    /// the selected command from the history.
+    /// between all history, this directory and this session; Ctrl-X, twice,
+    /// deletes the selected command from the history.
     Search {
         /// Opened with arrow-up: this session's commands first
         #[arg(long)]
