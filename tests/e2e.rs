@@ -70,13 +70,16 @@ impl Terminal {
     }
 
     /// The command line of a zsh that knows nothing of the real environment.
+    /// `-d`: nor of the machine's `/etc/zshrc`. Ubuntu's sets up completion,
+    /// which stops to ask a question where a system folder is writable by
+    /// others, as on GitHub's runners.
     fn shell(&self) -> String {
         let bin = Path::new(env!("CARGO_BIN_EXE_ctrlrsearch"))
             .parent()
             .unwrap();
         format!(
             "env -i HOME='{home}' ZDOTDIR='{home}' PATH='{bin}:/usr/bin:/bin' \
-             TERM=xterm-256color USER=tester zsh -i",
+             TERM=xterm-256color USER=tester zsh -d -i",
             home = self.home().display(),
             bin = bin.display(),
         )
