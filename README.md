@@ -6,7 +6,13 @@ Shell history for zsh, for two keys: Ctrl-R and arrow-up. Every command goes int
 
 ## Install
 
-With Cargo (needs Rust 1.89+):
+With Homebrew, on an Apple Silicon Mac:
+
+```sh
+brew install kadrian/tap/ctrlrsearch
+```
+
+Anywhere else, with Cargo (needs Rust 1.89+):
 
 ```sh
 cargo install --locked --git https://github.com/Kadrian/ctrlrsearch
@@ -77,16 +83,11 @@ The one setting is `CTRLRSEARCH_HEIGHT`, the number of lines the picker takes (2
 
 ## No network
 
-ctrlrsearch has no feature that needs a network, and it cannot reach one:
+ctrlrsearch has no feature that needs a network, and cannot reach one. Its dependencies include no HTTP, TLS or DNS crate, and the binary does not import `socket`, `connect` or `getaddrinfo`, the calls a program needs to talk to another machine. Tests check both, and so can you:
 
-- Its dependency tree has no HTTP, TLS, DNS or async-runtime crate. A test fails if a dependency update ever brings one in.
-- The binary does not import `socket`, `connect`, `bind`, `listen`, `accept` or `getaddrinfo`: without them a program can neither reach another machine nor be reached by one. A test checks that too, on macOS and Linux, and so can you:
-
-  ```sh
-  nm -u "$(which ctrlrsearch)" | grep -E 'sock|connect|bind|listen|accept|getaddr'   # Linux: nm -D -u
-  ```
-
-  This prints `socketpair` and `getsockname`. `socketpair` makes a pipe inside the process, through which the terminal library (crossterm, via mio) learns that the window was resized; it is also why `send` and `recv` are linked in on Linux.
+```sh
+nm -u "$(which ctrlrsearch)" | grep -E 'socket|connect|getaddrinfo'   # prints only socketpair; on Linux: nm -D -u
+```
 
 ## Not included
 
@@ -103,6 +104,7 @@ runs the unit tests, the tests of the binary, and end-to-end tests that drive a 
 ```sh
 cargo test --release -- --ignored --nocapture timings   # a 150,000-entry history: load and search times
 vhs demo/demo.tape                                      # re-render the demo, from the repository's root
+scripts/ship.sh --dry-run                               # build the release and its Homebrew formula, push nothing
 ```
 
 On a 150,000-entry history with 47,000 distinct commands, an Apple Silicon Mac opens the picker in about 50 ms and answers a keystroke in 2 to 6 ms.
