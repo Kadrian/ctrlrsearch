@@ -55,7 +55,7 @@ What is on the prompt when the picker opens becomes the query. Resizing the wind
 
 For every command: the command line, when it started, how long it ran, its exit status, the directory, an id of the shell session, and `host:user`. Never its output.
 
-A command that starts with a space is not recorded. One that got in by accident, say with a password in it, goes out again with `Ctrl-X` in the picker. That overwrites it in the file as well. zsh has its own copy, in `~/.zsh_history` and in the memory of open shells, which `Ctrl-X` does not reach.
+A command that starts with a space is not recorded, and neither is one that matches zsh's `HISTORY_IGNORE`, the pattern that keeps commands out of `~/.zsh_history`. A `zshaddhistory` function that keeps a line out of zsh's history does not keep it out of ctrlrsearch's: put the pattern in `HISTORY_IGNORE` instead. One that got in by accident, say with a password in it, goes out again with `Ctrl-X` in the picker. That overwrites it in the file as well. zsh has its own copy, in `~/.zsh_history` and in the memory of open shells, which `Ctrl-X` does not reach.
 
 ## Storage
 

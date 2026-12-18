@@ -733,6 +733,27 @@ fn a_leading_space_keeps_a_command_out_whatever_zsh_does_to_it() {
 }
 
 #[test]
+fn history_ignore_keeps_a_command_out_as_it_does_from_zshs_file() {
+    // zsh's own way to keep commands out of ~/.zsh_history, secrets among
+    // them. Matched with the user's options, as zsh does: `(#i)`, any case,
+    // needs EXTENDED_GLOB.
+    let Some(term) = Terminal::open(
+        60,
+        12,
+        "setopt EXTENDED_GLOB\nHISTORY_IGNORE='(#i)*secret*'",
+    ) else {
+        return;
+    };
+    term.type_("echo my SECRET");
+    term.press(&["Enter"]);
+    term.wait("the output", |screen| {
+        screen.iter().any(|line| line == "my SECRET")
+    });
+    term.run("echo kept");
+    assert_eq!(term.history(), [("echo kept".to_owned(), 0)]);
+}
+
+#[test]
 fn every_shell_is_a_session_of_its_own() {
     let Some(term) = Terminal::open(60, 12, "") else {
         return;

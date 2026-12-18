@@ -24,6 +24,11 @@ __ctrlrsearch_addhistory() {
 
 # Before a command runs: record it. $1 is the line.
 __ctrlrsearch_preexec() {
+    # HISTORY_IGNORE keeps a command out, as it does from zsh's history
+    # file. Matched before the options below, with the user's own, as zsh
+    # matches it: EXTENDED_GLOB and the like change what a pattern means.
+    local ignored=0
+    [[ -n ${HISTORY_IGNORE-} && $1 == ${~HISTORY_IGNORE} ]] && ignored=1
     # The user's options are not ours: with ERR_EXIT, a failing `start`
     # would close the shell.
     emulate -L zsh
@@ -32,6 +37,7 @@ __ctrlrsearch_preexec() {
     # A leading space keeps a command out of the history, as with zsh's own
     # HIST_IGNORE_SPACE.
     [[ -z $1 || $1 == [[:space:]]* || $typed == [[:space:]]* ]] && return 0
+    (( ignored )) && return 0
     (( $+commands[ctrlrsearch] )) || return 0
     __ctrlrsearch_id=$(CTRLRSEARCH_SESSION=$__ctrlrsearch_session command ctrlrsearch start -- "$1") ||
         __ctrlrsearch_id=
