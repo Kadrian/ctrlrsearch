@@ -497,6 +497,13 @@ fn ctrl_x_deletes_a_command_from_the_history() {
             .any(|line| line == ">   0s export TOKEN=hunter2")
     });
     term.press(&["C-x"]);
+    term.wait("the question", |screen| {
+        screen
+            .iter()
+            .any(|line| line.ends_with("Ctrl-X again to delete"))
+    });
+    assert_eq!(term.history().len(), 2, "nothing deleted yet");
+    term.press(&["C-x"]);
     term.wait("the command to go", |screen| {
         screen.iter().any(|line| line.ends_with("0/1 · all"))
     });
@@ -730,6 +737,65 @@ fn a_leading_space_keeps_a_command_out_whatever_zsh_does_to_it() {
     });
     term.run("echo  kept");
     assert_eq!(term.history(), [("echo kept".to_owned(), 0)]);
+}
+
+#[test]
+fn history_ignore_keeps_a_command_out_as_it_does_from_zshs_file() {
+    // zsh's own way to keep commands out of ~/.zsh_history, secrets among
+    // them. Matched with the user's options, as zsh does: `(#i)`, any case,
+    // needs EXTENDED_GLOB.
+    let Some(term) = Terminal::open(
+        60,
+        12,
+        "setopt EXTENDED_GLOB\nHISTORY_IGNORE='(#i)*secret*'",
+    ) else {
+        return;
+    };
+    term.type_("echo my SECRET");
+    term.press(&["Enter"]);
+    term.wait("the output", |screen| {
+        screen.iter().any(|line| line == "my SECRET")
+    });
+    term.run("echo kept");
+    assert_eq!(term.history(), [("echo kept".to_owned(), 0)]);
+}
+
+#[test]
+fn no_command_line_becomes_an_argument_of_a_process() {
+    // What a process is started with is there for others to see: other
+    // users in `ps`, and whatever logs the processes started, like the
+    // security agents on company machines. A wrapper in front of
+    // ctrlrsearch writes down every argument it is given.
+    let zshrc = format!(
+        "mkdir -p $HOME/wrap
+print -r -- '#!/bin/sh
+printf \"%s\\n\" \"$@\" >> \"$HOME/arguments\"
+exec \"{}\" \"$@\"' > $HOME/wrap/ctrlrsearch
+chmod +x $HOME/wrap/ctrlrsearch
+PATH=$HOME/wrap:$PATH
+export CTRLRSEARCH_HEIGHT=4",
+        env!("CARGO_BIN_EXE_ctrlrsearch")
+    );
+    let Some(term) = Terminal::open(60, 12, &zshrc) else {
+        return;
+    };
+    term.run("export TOKEN=hunter2");
+    // Nor the prompt's text, which the picker starts with as its query.
+    term.type_(": hunter3");
+    term.press(&["C-r"]);
+    term.picker();
+    term.press(&["Escape"]);
+    term.closed();
+    let arguments = std::fs::read_to_string(term.home().join("arguments")).unwrap();
+    assert!(
+        arguments.contains("start"),
+        "the wrapper saw nothing: {arguments}"
+    );
+    assert!(
+        arguments.contains("search"),
+        "the wrapper saw nothing: {arguments}"
+    );
+    assert!(!arguments.contains("hunter"), "{arguments}");
 }
 
 #[test]

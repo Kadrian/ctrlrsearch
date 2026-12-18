@@ -30,6 +30,12 @@ Put the line after anything else that binds arrow-up or Ctrl-R (oh-my-zsh, fzf's
 
 zsh's own history file is not touched and keeps being written. If ctrlrsearch cannot open its history, both keys fall back to what they do in plain zsh, with the reason shown below the prompt.
 
+### An existing history
+
+ctrlrsearch starts empty: it records from the moment it is loaded, and reads neither `~/.zsh_history` nor the history of any other tool. To bring an old history over, its entries go into the table described under [Storage](#storage). A coding agent can do that for you. Once ctrlrsearch has recorded a command, so that its file exists, ask it something like this, with the path of your old history in place of `~/.zsh_history`:
+
+> Copy my shell history from ~/.zsh_history into ctrlrsearch's history, the SQLite file ~/.local/share/ctrlrsearch/history.db. Its table is described under "Storage" in https://github.com/Kadrian/ctrlrsearch. Make a backup of the file first, and don't create it anew or change its table. Don't print or quote any of the commands: a shell history holds secrets.
+
 ## The picker
 
 Ctrl-R and arrow-up open it in the 20 lines below the prompt. The most recent command sits at the bottom, right above what you type, so arrow-up keeps walking back in time.
@@ -42,7 +48,7 @@ Ctrl-R and arrow-up open it in the 20 lines below the prompt. The most recent co
 | `↑` `Ctrl-P` / `↓` `Ctrl-N` | older / newer |
 | `PgUp` / `PgDn` | a page older / newer |
 | `Ctrl-R` | switch between all history, this directory, this session |
-| `Ctrl-X` | delete the selected command from the history, every run of it; no undo |
+| `Ctrl-X` `Ctrl-X` | delete the selected command from the history, every run of it; no undo |
 | `Ctrl-U` `Ctrl-W` `←` `→` `Home` `End` | edit the query: delete back to its start, delete a word, move |
 
 What is on the prompt when the picker opens becomes the query. Resizing the window closes the picker.
@@ -55,7 +61,7 @@ What is on the prompt when the picker opens becomes the query. Resizing the wind
 
 For every command: the command line, when it started, how long it ran, its exit status, the directory, an id of the shell session, and `host:user`. Never its output.
 
-A command that starts with a space is not recorded. One that got in by accident, say with a password in it, goes out again with `Ctrl-X` in the picker. That overwrites it in the file as well. zsh has its own copy, in `~/.zsh_history` and in the memory of open shells, which `Ctrl-X` does not reach.
+A command that starts with a space is not recorded, and neither is one that matches zsh's `HISTORY_IGNORE`, the pattern that keeps commands out of `~/.zsh_history`. A `zshaddhistory` function that keeps a line out of zsh's history does not keep it out of ctrlrsearch's: put the pattern in `HISTORY_IGNORE` instead. One that got in by accident, say with a password in it, goes out again with `Ctrl-X`, pressed twice, in the picker. That overwrites it in the file as well. zsh has its own copy, in `~/.zsh_history` and in the memory of open shells, which `Ctrl-X` does not reach.
 
 ## Storage
 
@@ -94,6 +100,17 @@ nm -u "$(which ctrlrsearch)" | grep -E 'socket|connect|getaddrinfo'   # prints o
 ## Not included
 
 Sync, shells other than zsh, statistics, themes, a config file.
+
+## Uninstall
+
+Take the `eval "$(ctrlrsearch init zsh)"` line out of `~/.zshrc` and close the terminals that loaded it, then:
+
+```sh
+brew uninstall ctrlrsearch          # or: cargo uninstall ctrlrsearch
+rm -rf ~/.local/share/ctrlrsearch   # the history
+```
+
+zsh's own history, in `~/.zsh_history`, is as complete as if ctrlrsearch had never been there.
 
 ## Development
 

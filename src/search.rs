@@ -38,8 +38,8 @@ pub struct Command {
     pub last_session: Option<i64>,
 }
 
-/// A command as listed in the picker: its index in [`History::commands`] and
-/// the time shown next to it.
+/// A command as listed in the picker: its index among the history's commands
+/// and the time shown next to it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Hit {
     pub command: u32,
@@ -106,6 +106,7 @@ impl History {
         Builder::default()
     }
 
+    #[cfg(test)]
     pub fn commands(&self) -> &[Command] {
         &self.commands
     }

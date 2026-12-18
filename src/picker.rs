@@ -57,6 +57,9 @@ pub struct Picker {
     offset: usize,
     /// Rows the list had when last drawn, for page up and down.
     rows: usize,
+    /// Ctrl-X was pressed once: a second one deletes the selected command,
+    /// any other key leaves it be.
+    confirm_forget: bool,
 }
 
 const MARKER: &str = "> ";
@@ -78,6 +81,7 @@ impl Picker {
             selected: 0,
             offset: 0,
             rows: 1,
+            confirm_forget: false,
         };
         picker.candidates = picker.history.candidates(picker.scope, picker.up);
         // Inserted, not assigned: the prompt's text can have line breaks too.
@@ -157,10 +161,14 @@ impl Picker {
 
     /// Text typed with bracketed paste.
     pub fn paste(&mut self, text: &str) {
+        self.confirm_forget = false;
         self.insert(text);
     }
 
     pub fn on_key(&mut self, key: KeyEvent) -> Step {
+        // Ctrl-X deletes only when pressed twice in a row: it sits next to
+        // Ctrl-C, and a deletion cannot be undone.
+        let confirmed = std::mem::take(&mut self.confirm_forget);
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         let alt = key.modifiers.contains(KeyModifiers::ALT);
         let len = self.query.chars().count();
@@ -205,6 +213,10 @@ impl Picker {
             }
             KeyCode::Char('x') if ctrl => {
                 if let Some(command) = self.selected().map(str::to_owned) {
+                    if !confirmed {
+                        self.confirm_forget = true;
+                        return Step::Continue;
+                    }
                     let selected = self.selected;
                     self.history.forget(&command);
                     self.rescope();
@@ -288,18 +300,28 @@ impl Picker {
             height: 1,
             ..area
         };
-        let status = format!(
-            "{}/{} · {}",
-            self.hits.len(),
-            self.candidates.len(),
-            self.scope.label()
-        );
+        let (status, style) = if self.confirm_forget {
+            (
+                "Ctrl-X again to delete".to_owned(),
+                Style::new().fg(Color::Red).add_modifier(Modifier::BOLD),
+            )
+        } else {
+            (
+                format!(
+                    "{}/{} · {}",
+                    self.hits.len(),
+                    self.candidates.len(),
+                    self.scope.label()
+                ),
+                Style::new().add_modifier(Modifier::DIM),
+            )
+        };
         let typed = MARKER.width() + self.query.width();
         // On a narrow terminal the query wins: no status then.
         let wide = status.width() as u16;
         if typed + 2 + status.width() <= area.width as usize {
             frame.render_widget(
-                Line::styled(status, Style::new().add_modifier(Modifier::DIM)),
+                Line::styled(status, style),
                 Rect {
                     x: input.x + input.width - wide,
                     width: wide,
@@ -690,17 +712,34 @@ mod tests {
     }
 
     #[test]
-    fn ctrl_x_forgets_the_selected_command() {
+    fn ctrl_x_twice_forgets_the_selected_command() {
         let mut p = picker(&["a", "export TOKEN=x", "c"], false, "");
         key(&mut p, KeyCode::Up);
+        // The first one asks, where the status was.
+        assert_eq!(ctrl(&mut p, 'x'), Step::Continue);
+        assert_eq!(screen(&mut p, 30, 2)[1], ">       Ctrl-X again to delete");
         assert_eq!(ctrl(&mut p, 'x'), Step::Forget("export TOKEN=x".into()));
         // The selection stays where it was, now on the next older command.
         assert_eq!(p.selected(), Some("c"));
+        ctrl(&mut p, 'x');
         assert_eq!(ctrl(&mut p, 'x'), Step::Forget("c".into()));
         assert_eq!(p.selected(), Some("a"));
+        ctrl(&mut p, 'x');
         assert_eq!(ctrl(&mut p, 'x'), Step::Forget("a".into()));
         assert_eq!(ctrl(&mut p, 'x'), Step::Continue);
+        assert_eq!(ctrl(&mut p, 'x'), Step::Continue);
         assert_eq!(screen(&mut p, 20, 2), ["", ">          0/0 · all"]);
+    }
+
+    #[test]
+    fn anything_between_two_ctrl_x_deletes_nothing() {
+        let mut p = picker(&["a", "b", "c"], false, "");
+        ctrl(&mut p, 'x');
+        key(&mut p, KeyCode::Up);
+        assert_eq!(ctrl(&mut p, 'x'), Step::Continue, "asks again, for b");
+        p.paste("c");
+        assert_eq!(ctrl(&mut p, 'x'), Step::Continue, "asks again, for c");
+        assert_eq!(ctrl(&mut p, 'x'), Step::Forget("c".into()));
     }
 
     #[test]

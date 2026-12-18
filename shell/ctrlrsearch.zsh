@@ -24,6 +24,11 @@ __ctrlrsearch_addhistory() {
 
 # Before a command runs: record it. $1 is the line.
 __ctrlrsearch_preexec() {
+    # HISTORY_IGNORE keeps a command out, as it does from zsh's history
+    # file. Matched before the options below, with the user's own, as zsh
+    # matches it: EXTENDED_GLOB and the like change what a pattern means.
+    local ignored=0
+    [[ -n ${HISTORY_IGNORE-} && $1 == ${~HISTORY_IGNORE} ]] && ignored=1
     # The user's options are not ours: with ERR_EXIT, a failing `start`
     # would close the shell.
     emulate -L zsh
@@ -32,8 +37,13 @@ __ctrlrsearch_preexec() {
     # A leading space keeps a command out of the history, as with zsh's own
     # HIST_IGNORE_SPACE.
     [[ -z $1 || $1 == [[:space:]]* || $typed == [[:space:]]* ]] && return 0
+    (( ignored )) && return 0
     (( $+commands[ctrlrsearch] )) || return 0
-    __ctrlrsearch_id=$(CTRLRSEARCH_SESSION=$__ctrlrsearch_session command ctrlrsearch start -- "$1") ||
+    # The line goes in on standard input, not as an argument: a process's
+    # arguments are there for others to see, other users in `ps` and
+    # whatever logs the processes started. `print` is built in and starts
+    # none. Not a here-string either, which zsh writes to a temporary file.
+    __ctrlrsearch_id=$(print -rn -- "$1" | CTRLRSEARCH_SESSION=$__ctrlrsearch_session command ctrlrsearch start) ||
         __ctrlrsearch_id=
     return 0
 }
@@ -59,8 +69,10 @@ __ctrlrsearch_pick() {
     # A widget's standard input is /dev/null and its output is captured here,
     # so the picker gets the terminal by name. $TTY, not /dev/tty: macOS
     # cannot wait for input on /dev/tty. Errors go the way of the choice,
-    # to be shown below the prompt instead of across it.
-    out=$(CTRLRSEARCH_SESSION=$__ctrlrsearch_session command ctrlrsearch search --result-fd 3 "$@" -- "$BUFFER" 3>&1 >$TTY <$TTY 2>&3)
+    # to be shown below the prompt instead of across it. The prompt's text
+    # goes in the environment, not the arguments, as the line does in
+    # preexec.
+    out=$(CTRLRSEARCH_SESSION=$__ctrlrsearch_session CTRLRSEARCH_QUERY=$BUFFER command ctrlrsearch search --result-fd 3 "$@" 3>&1 >$TTY <$TTY 2>&3)
     ret=$?
     # The picker switched bracketed paste off on its way out; the line editor
     # wants it the way it was.

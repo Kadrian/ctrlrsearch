@@ -82,6 +82,11 @@ impl Db {
         {
             create_private_dir(dir).with_context(|| format!("cannot create {}", dir.display()))?;
         }
+        // Made here, not by SQLite: SQLite would create the file as the umask
+        // allows, readable by others until a chmod, and whoever opened it in
+        // between could go on reading. The -wal and -shm files that SQLite
+        // adds get the permissions of this one.
+        create_private_file(path).with_context(|| format!("cannot open {}", path.display()))?;
         let conn =
             Connection::open(path).with_context(|| format!("cannot open {}", path.display()))?;
         // Several shells write at once; rather wait for a lock than drop a command.
@@ -114,8 +119,9 @@ impl Db {
         let version = |conn: &Connection| -> rusqlite::Result<i64> {
             conn.query_row("PRAGMA user_version", [], |r| r.get(0))
         };
-        if version(conn)? != 0 {
-            return Ok(version(conn)?);
+        let found = version(conn)?;
+        if found != 0 {
+            return Ok(found);
         }
         // New, unless it is another program's database that CTRLRSEARCH_DB
         // points at. That one is not ours to change.
@@ -128,7 +134,6 @@ impl Db {
                 path.display()
             );
         }
-        make_private(path)?;
         // WAL: readers (the picker) never block the writers (the hooks).
         conn.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
         // In one step: several shells may be creating the history at once.
@@ -213,17 +218,6 @@ impl Db {
         }
         Ok(deleted)
     }
-
-    pub fn len(&self) -> Result<u64> {
-        let rows: i64 = self
-            .conn
-            .query_row("SELECT count(*) FROM history", [], |r| r.get(0))?;
-        Ok(rows as u64)
-    }
-
-    pub fn is_empty(&self) -> Result<bool> {
-        Ok(self.len()? == 0)
-    }
 }
 
 fn is_busy(err: &anyhow::Error) -> bool {
@@ -233,7 +227,6 @@ fn is_busy(err: &anyhow::Error) -> bool {
         .is_some_and(|code| matches!(code, DatabaseBusy | DatabaseLocked))
 }
 
-#[cfg(unix)]
 fn create_private_dir(dir: &Path) -> std::io::Result<()> {
     use std::os::unix::fs::DirBuilderExt;
     std::fs::DirBuilder::new()
@@ -242,21 +235,16 @@ fn create_private_dir(dir: &Path) -> std::io::Result<()> {
         .create(dir)
 }
 
-#[cfg(not(unix))]
-fn create_private_dir(dir: &Path) -> std::io::Result<()> {
-    std::fs::create_dir_all(dir)
-}
-
-#[cfg(unix)]
-fn make_private(path: &Path) -> Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
-        .with_context(|| format!("cannot restrict access to {}", path.display()))
-}
-
-#[cfg(not(unix))]
-fn make_private(_: &Path) -> Result<()> {
-    Ok(())
+/// An empty file that only its owner can read and write, unless there is a
+/// file at `path` already; that one is left as it is.
+fn create_private_file(path: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::OpenOptionsExt;
+    std::fs::OpenOptions::new()
+        .append(true)
+        .create(true)
+        .mode(0o600)
+        .open(path)
+        .map(drop)
 }
 
 #[cfg(test)]
@@ -351,10 +339,9 @@ mod tests {
     fn the_same_command_can_start_twice_in_the_same_instant() {
         let (_tmp, db) = temp();
         assert_ne!(start(&db, "ls", 7), start(&db, "ls", 7));
-        assert_eq!(db.len().unwrap(), 2);
+        assert_eq!(rows(&db).len(), 2);
     }
 
-    #[cfg(unix)]
     #[test]
     fn the_history_is_private_to_its_owner() {
         use std::os::unix::fs::PermissionsExt;
@@ -370,13 +357,26 @@ mod tests {
     }
 
     #[test]
+    fn the_history_file_is_private_from_the_moment_it_exists() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("h.db");
+        create_private_file(&path).unwrap();
+        assert_eq!(path.metadata().unwrap().permissions().mode() & 0o777, 0o600);
+        // An existing file keeps what is in it.
+        std::fs::write(&path, b"data").unwrap();
+        create_private_file(&path).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"data");
+    }
+
+    #[test]
     fn reopens_an_existing_history() {
         let (tmp, db) = temp();
         start(&db, "ls", 1);
         drop(db);
         let db = Db::open(&tmp.path().join("data/ctrlrsearch/history.db")).unwrap();
         start(&db, "pwd", 2);
-        assert_eq!(db.len().unwrap(), 2);
+        assert_eq!(rows(&db).len(), 2);
     }
 
     #[test]
@@ -438,7 +438,6 @@ mod tests {
         assert_eq!(db.forget("export TOKEN=hunter2").unwrap(), 0);
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_forgotten_command_is_gone_from_the_files_too() {
         let (tmp, db) = temp();
@@ -483,7 +482,7 @@ mod tests {
                 });
             }
         });
-        assert_eq!(Db::open(&path).unwrap().len().unwrap(), 32);
+        assert_eq!(rows(&Db::open(&path).unwrap()).len(), 32);
     }
 
     /// Not a test: prints how long the picker's work takes on a history the
