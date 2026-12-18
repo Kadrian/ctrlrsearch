@@ -1,0 +1,29 @@
+[package]
+name = "ctrlrsearch"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+description = "Shell history for zsh, for Ctrl-R and arrow-up: one local SQLite file, no network"
+license = "MIT"
+repository = "https://github.com/Kadrian/ctrlrsearch"
+keywords = ["shell", "history", "zsh", "search", "tui"]
+categories = ["command-line-utilities"]
+exclude = ["demo/*.gif"]
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+gethostname = "1"
+nucleo-matcher = "0.3"
+ratatui = { version = "0.30", default-features = false, features = ["crossterm"] }
+rusqlite = { version = "0.40", features = ["bundled"] }
+unicode-segmentation = "1"
+unicode-width = "0.2"
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
