@@ -1,8 +1,9 @@
 #!/bin/bash
 
 # Releases the version in Cargo.toml: macOS binary (Apple Silicon) -> GitHub
-# release -> Homebrew formula in the tap. `--dry-run` stops before anything
-# is pushed.
+# release -> Homebrew formula in the tap. From main once it is pushed and CI
+# has passed on it, on Linux too, not just the tests on this Mac.
+# `--dry-run` stops before anything is pushed.
 
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -22,6 +23,13 @@ if [ "$dry_run" != "--dry-run" ]; then
     echo "$tag exists already, bump the version in Cargo.toml" >&2
     exit 1
   fi
+  [ "$(git branch --show-current)" = main ] || { echo "release from main" >&2; exit 1; }
+  git fetch -q origin main
+  [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] ||
+    { echo "main differs from origin/main: push it and let CI pass first" >&2; exit 1; }
+  ci=$(gh run list --repo "$repo" --workflow ci.yml --commit "$(git rev-parse HEAD)" \
+    --json conclusion --jq 'first.conclusion // "no run"')
+  [ "$ci" = success ] || { echo "CI on HEAD: ${ci:-running}; release once it has passed" >&2; exit 1; }
 fi
 
 cargo test --locked
@@ -68,7 +76,7 @@ if [ "$dry_run" = "--dry-run" ]; then
 fi
 
 git tag "$tag"
-git push origin HEAD "$tag"
+git push origin "$tag"
 gh release create "$tag" "$out/$tarball" --repo "$repo" --title "$tag" --generate-notes
 
 gh repo clone "$tap" "$out/tap" -- --depth 1
