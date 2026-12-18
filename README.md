@@ -12,6 +12,8 @@ With Homebrew, on an Apple Silicon Mac:
 brew install kadrian/tap/ctrlrsearch
 ```
 
+If Homebrew refuses to load a formula from an untrusted tap, run `brew trust --formula kadrian/tap/ctrlrsearch` first.
+
 Anywhere else, with Cargo (needs Rust 1.89+):
 
 ```sh
